@@ -1,6 +1,6 @@
 # Nandi Project
 
-A responsive four-page information and preferences form with secure page-by-page Telegram notifications.
+A responsive four-page information and preferences form with secure server-side aggregation and one combined Telegram notification.
 
 ## Architecture
 
@@ -38,7 +38,9 @@ Never commit `.env`, bot tokens, passwords, OTPs, or recovery codes. Use the off
 ## API
 
 - `GET /health` — deployment health check.
-- `POST /api/submissions/1` through `/api/submissions/4` — validates and forwards one page to Telegram.
+- `POST /api/submissions/1` through `/api/submissions/4` — validates and stores each page in the backend memory for the anonymous submission.
+- Pages 1–3 return a successful saved response but do not contact Telegram.
+- Page 4 requires Pages 1–3, combines all four pages, and sends exactly one Telegram message.
 - The first successful page creates an anonymous submission ID. The ID is returned to the frontend and reused for subsequent pages.
 
 ## Testing
@@ -48,8 +50,8 @@ npm test
 npm run build
 ```
 
-For an end-to-end test, configure the Render environment variables, submit the form with non-sensitive test data, and verify the four page messages in the configured Telegram chat. Do not use real sensitive personal information while testing.
+For an end-to-end test, configure the Render environment variables, submit all four pages with non-sensitive test data, and verify one combined message in the configured Telegram chat. Do not use real sensitive personal information while testing.
 
 ## Privacy and reliability notes
 
-The form asks for voluntary information and clearly marks optional fields. The current duplicate protection and submission association are in-memory because the project does not require persistent storage; an instance restart clears that short-lived state. Render Free services can sleep after inactivity and may have cold starts, so uninterrupted 24/7 availability is not guaranteed. Use Render logs, service status, and manual redeploy/restart controls when troubleshooting.
+The form asks for voluntary information and clearly marks optional fields. The current four-page aggregation, duplicate protection, and submission association are in-memory because the project does not require persistent storage; an instance restart clears an incomplete submission. Render Free services can sleep after inactivity and may have cold starts, so uninterrupted 24/7 availability is not guaranteed. Use Render logs, service status, and manual redeploy/restart controls when troubleshooting.
