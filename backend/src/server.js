@@ -11,6 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 10000);
 const allowedOrigin = process.env.FRONTEND_ORIGIN || true;
 const submissions = new Map();
+const MAX_FIELD_AGE_MS = 2 * 60 * 60 * 1000;
 const MAX_FIELD_LENGTH = 500;
 
 app.disable('x-powered-by');
@@ -28,7 +29,9 @@ const pageSchemas = {
 };
 
 function getSubmission(id) {
-  if (!submissions.has(id)) submissions.set(id, { pages: new Set(), data: {}, createdAt: Date.now(), sent: false });
+  if (!submissions.has(id)) submissions.set(id, { pages: new Set(), data: {}, createdAt: Date.now(), sent: false, sending: false });
+  const record = submissions.get(id);
+  if (Date.now() - record.createdAt > MAX_FIELD_AGE_MS) { submissions.delete(id); submissions.set(id, { pages: new Set(), data: {}, createdAt: Date.now(), sent: false, sending: false }); }
   return submissions.get(id);
 }
 
@@ -77,20 +80,24 @@ app.post('/api/submissions/:page', async (req, res) => {
   const parsed = pageSchemas[page].safeParse(req.body?.data);
   if (!parsed.success) return res.status(400).json({ error: 'Please check the required fields and try again.', details: parsed.error.flatten().fieldErrors });
   const record = getSubmission(submissionId);
-  if (record.pages.has(page) || record.sent) return res.status(409).json({ error: 'This page or submission has already been submitted.', submissionId });
+  if (record.pages.has(page) || record.sent || record.sending) return res.status(409).json({ error: 'This page or submission has already been submitted.', submissionId });
+  if (page > 1 && [1, 2, 3].some((requiredPage) => page > requiredPage && !record.pages.has(requiredPage))) return res.status(409).json({ error: 'Please submit the previous pages before continuing.', submissionId });
   if (page === 4 && [1, 2, 3].some((requiredPage) => !record.pages.has(requiredPage))) return res.status(409).json({ error: 'Please submit the previous pages before completing the final page.', submissionId, missingPages: [1, 2, 3].filter((requiredPage) => !record.pages.has(requiredPage)) });
 
   record.data[page] = parsed.data;
   record.pages.add(page);
   if (page < 4) return res.status(202).json({ ok: true, submissionId, page, message: 'Page saved. Telegram notification will be sent after Page 4.' });
 
+  record.sending = true;
   try {
     await sendTelegram(submissionId, record.data);
     record.sent = true;
+    record.sending = false;
     res.status(201).json({ ok: true, submissionId, page, message: 'Complete submission sent to Telegram.' });
   } catch (error) {
     record.pages.delete(page);
     delete record.data[page];
+    record.sending = false;
     console.error(`[telegram] combined submission=${submissionId}`, error.message);
     res.status(502).json({ error: 'The notification service is unavailable. Please try again.' });
   }
