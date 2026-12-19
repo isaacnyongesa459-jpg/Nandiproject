@@ -1,56 +1,407 @@
-import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Check, CircleHelp, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PAGES } from './fields.js';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000').replace(/\/$/, '');
-const steps = [
-  { eyebrow: '01 / Basics', title: 'Start with the essentials', description: 'A few details help us understand who is sharing this perspective.' },
-  { eyebrow: '02 / Place', title: 'Tell us where you are', description: 'Location context helps us read preferences with more nuance.' },
-  { eyebrow: '03 / Favourites', title: 'Make it personal', description: 'The little things say a lot. Share only what feels right.' },
-  { eyebrow: '04 / Review', title: 'Check your answers', description: 'Review everything, add any final details, then submit one complete response.' }
-];
-const initial = { firstName: '', lastName: '', nickname: '', age: '', gender: '', country: '', callingCode: '', region: '', city: '', postalCode: '', language: '', timezone: '', colour: '', animal: '', food: '', music: '', sport: '', hobbies: '', season: '', education: '', occupation: '', interests: '', technology: '', socialActivities: '', comments: '' };
-const pages = [
-  [{ name: 'firstName', label: 'First name', required: true }, { name: 'lastName', label: 'Last name', required: true }, { name: 'nickname', label: 'Nickname', hint: 'Optional' }, { name: 'age', label: 'Age or age range', hint: 'Optional' }, { name: 'gender', label: 'Gender', hint: 'Optional' }, { name: 'country', label: 'Country of residence', required: true }],
-  [{ name: 'country', label: 'Country', required: true }, { name: 'callingCode', label: 'Country calling code', hint: 'Optional' }, { name: 'region', label: 'Region / state / province', hint: 'Optional' }, { name: 'city', label: 'City', hint: 'Optional' }, { name: 'postalCode', label: 'ZIP / postal code', hint: 'Optional' }, { name: 'language', label: 'Preferred language', hint: 'Optional' }, { name: 'timezone', label: 'Time zone', hint: 'Optional' }],
-  [{ name: 'colour', label: 'Favourite colour' }, { name: 'city', label: 'Favourite city' }, { name: 'country', label: 'Favourite country' }, { name: 'animal', label: 'Favourite animal or pet' }, { name: 'food', label: 'Favourite food' }, { name: 'music', label: 'Favourite music genre' }, { name: 'sport', label: 'Favourite sport' }, { name: 'hobbies', label: 'Favourite hobbies' }, { name: 'season', label: 'Favourite season' }],
-  [{ name: 'education', label: 'Educational level' }, { name: 'occupation', label: 'Occupation or profession' }, { name: 'interests', label: 'Personal interests' }, { name: 'technology', label: 'Favourite technology' }, { name: 'socialActivities', label: 'Preferred social activities' }, { name: 'comments', label: 'Additional comments', area: true }]
-];
-const reviewGroups = [{ title: 'Basics', fields: pages[0] }, { title: 'Place', fields: pages[1] }, { title: 'Favourites', fields: pages[2] }, { title: 'More', fields: pages[3] }];
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? 'http://localhost:10000' : 'https://nandi-project-api.onrender.com')
+).replace(/\/$/, '');
 
-function App() {
-  const [page, setPage] = useState(0);
-  const [form, setForm] = useState(initial);
-  const [submissionId, setSubmissionId] = useState('');
-  const [consent, setConsent] = useState(false);
-  const [dark, setDark] = useState(false);
-  const [status, setStatus] = useState({ type: '', message: '' });
-  const current = steps[page];
-  const currentFields = pages[page];
-  const requiredMissing = useMemo(() => currentFields.some((field) => field.required && !form[field.name].trim()), [currentFields, form]);
-  function update(name, value) { setForm((previous) => ({ ...previous, [name]: value })); }
-  function clearStatus() { setStatus({ type: '', message: '' }); }
-  async function savePage(pageNumber, data) {
-    const response = await fetch(`${API_BASE}/api/submissions/${pageNumber}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ submissionId: submissionId || undefined, data }) });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'Unable to save this page.');
-    setSubmissionId(result.submissionId);
-    return result;
+const STORAGE = {
+  answers: 'nandi_answers',
+  respondentId: 'nandi_respondent_id',
+  consent: 'nandi_consent',
+  unlocked: 'nandi_unlocked_page',
+  theme: 'nandi_theme',
+};
+
+function readSession(key, fallback) {
+  try {
+    const value = sessionStorage.getItem(key);
+    return value === null ? fallback : JSON.parse(value);
+  } catch {
+    return fallback;
   }
-  async function next() {
-    clearStatus();
-    if (page === 0 && !consent) return setStatus({ type: 'error', message: 'Please confirm your consent before continuing.' });
-    if (requiredMissing) return setStatus({ type: 'error', message: 'Please complete the required fields before continuing.' });
-    setStatus({ type: 'loading', message: page === 3 ? 'Submitting your complete response…' : 'Saving securely…' });
-    try {
-      const data = Object.fromEntries(currentFields.map(({ name }) => [name, form[name]]));
-      const result = await savePage(page + 1, data);
-      if (page === 3) { setPage(4); setStatus({ type: 'success', message: result.message || 'Your complete response was submitted.' }); }
-      else { setPage((value) => value + 1); clearStatus(); }
-    } catch (error) { setStatus({ type: 'error', message: error.message }); }
-  }
-  if (page > 3) return <main className="shell"><section className="complete-card"><div className="success-icon"><Check size={30} /></div><p className="eyebrow">Thank you</p><h1>Your perspective is in.</h1><p className="muted">Your responses were sent together as one complete submission.</p><div className="reference"><span>Anonymous reference</span><strong>{submissionId}</strong></div><button className="button secondary" onClick={() => { setForm(initial); setSubmissionId(''); setConsent(false); setPage(0); clearStatus(); }}>Start a new response <ArrowRight size={17} /></button></section></main>;
-  return <main className={dark ? 'shell dark' : 'shell'}><div className="topbar"><div className="brand"><span className="brand-mark">N</span><span>Nandi Project</span></div><button className="theme-toggle" onClick={() => setDark((value) => !value)} aria-label="Toggle colour theme">{dark ? <Sun size={18} /> : <Moon size={18} />}</button></div><section className="layout"><aside className="intro"><div><p className="eyebrow">A considered conversation</p><h1>Your story,<br /><em>your way.</em></h1><p className="intro-copy">A short, voluntary collection of the details, places and preferences that make you uniquely you.</p></div><div className="trust"><ShieldCheck size={19} /><span>Your choices stay yours. Optional fields can always be skipped.</span></div></aside><section className="form-panel"><div className="progress"><div className="progress-label"><span>Step {page + 1} of 4</span><span>{Math.round(((page + 1) / 4) * 100)}%</span></div><div className="progress-track"><motion.div className="progress-value" animate={{ width: `${((page + 1) / 4) * 100}%` }} /></div></div><AnimatePresence mode="wait"><motion.div key={page} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }} transition={{ duration: .22 }}><p className="eyebrow">{current.eyebrow}</p><h2>{current.title}</h2><p className="step-description">{current.description}</p>{page < 3 ? <div className="fields">{currentFields.map((field) => <Field key={field.name} field={field} value={form[field.name]} onChange={update} />)}</div> : <><div className="fields">{currentFields.map((field) => <Field key={field.name} field={field} value={form[field.name]} onChange={update} />)}</div><div className="review"><div className="review-heading"><h3>Review your complete response</h3><span>Check before submitting</span></div>{reviewGroups.map((group) => <div className="review-group" key={group.title}><h4>{group.title}</h4>{group.fields.map((field) => <div className="review-row" key={field.name}><span>{field.label}</span><strong>{form[field.name].trim() || 'Not provided'}</strong></div>)}</div>)}</div></>}{page === 0 && <label className="consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span>I understand that my responses will be sent to the project’s Telegram notification channel for the stated purpose.</span></label>}{status.message && <div className={`status ${status.type}`} role="status">{status.message}</div>}<div className="actions">{page > 0 ? <button className="button secondary" onClick={() => { clearStatus(); setPage((value) => value - 1); }}><ArrowLeft size={17} /> Back</button> : <span />}{<button className="button primary" onClick={next} disabled={status.type === 'loading'}>{page === 3 ? 'Submit all answers' : 'Continue'} <ArrowRight size={17} /></button>}</div><div className="privacy-note"><CircleHelp size={16} /><span>Never share passwords, payment details or other sensitive information here.</span></div></motion.div></AnimatePresence></section></section></main>;
 }
-function Field({ field, value, onChange }) { return <label className={field.area ? 'field full' : 'field'}><span>{field.label} {field.required ? <b>*</b> : <small>{field.hint || 'Optional'}</small>}</span>{field.area ? <textarea value={value} onChange={(event) => onChange(field.name, event.target.value)} rows="4" placeholder="Write anything you would like us to know…" /> : <input value={value} onChange={(event) => onChange(field.name, event.target.value)} placeholder="Type your answer" />}</label>; }
-export default App;
+
+function pageFromPath(pathname) {
+  const match = pathname.match(/^\/page-([1-4])\/?$/);
+  return match ? Number(match[1]) : 1;
+}
+
+export default function App() {
+  const [page, setPage] = useState(() => pageFromPath(window.location.pathname));
+  const [answers, setAnswers] = useState(() => readSession(STORAGE.answers, {}));
+  const [respondentId, setRespondentId] = useState(() => readSession(STORAGE.respondentId, ''));
+  const [consent, setConsent] = useState(() => readSession(STORAGE.consent, false));
+  const [unlocked, setUnlocked] = useState(() => readSession(STORAGE.unlocked, 1));
+  const [dark, setDark] = useState(() => localStorage.getItem(STORAGE.theme) === 'dark');
+  const [submitting, setSubmitting] = useState(false);
+  const [toast, setToast] = useState(null); // { type: 'success'|'error'|'warning', message }
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [lastEvent, setLastEvent] = useState(null); // { eventId, submissionCount, telegramDelivered }
+  const toastTimer = useRef(null);
+
+  const current = PAGES[page - 1];
+
+  const showToast = useCallback((type, message) => {
+    setToast({ type, message });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 6000);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem(STORAGE.theme, dark ? 'dark' : 'light');
+  }, [dark]);
+
+  useEffect(() => sessionStorage.setItem(STORAGE.answers, JSON.stringify(answers)), [answers]);
+  useEffect(() => sessionStorage.setItem(STORAGE.respondentId, JSON.stringify(respondentId)), [respondentId]);
+  useEffect(() => sessionStorage.setItem(STORAGE.consent, JSON.stringify(consent)), [consent]);
+  useEffect(() => sessionStorage.setItem(STORAGE.unlocked, JSON.stringify(unlocked)), [unlocked]);
+
+  const navigate = useCallback((nextPage, { replace = false } = {}) => {
+    const path = `/page-${nextPage}`;
+    if (window.location.pathname !== path) {
+      window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
+    }
+    setPage(nextPage);
+    setFieldErrors({});
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Route guard: deep links cannot skip ahead of submitted pages.
+  useEffect(() => {
+    const allowed = respondentId ? Math.max(unlocked, 1) : 1;
+    if (page > allowed) {
+      showToast('warning', 'Please complete the earlier page first — each page is sent as you finish it.');
+      navigate(allowed, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, respondentId, unlocked]);
+
+  useEffect(() => {
+    const onPopState = () => setPage(pageFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    if (!/^\/page-[1-4]\/?$/.test(window.location.pathname)) {
+      window.history.replaceState({}, '', `/page-${pageFromPath(window.location.pathname)}`);
+    }
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const missingRequired = useMemo(
+    () => current.fields.filter((field) => field.required && !String(answers[field.name] || '').trim()),
+    [current, answers],
+  );
+
+  function updateAnswer(name, value) {
+    setAnswers((previous) => ({ ...previous, [name]: value }));
+    setFieldErrors((previous) => ({ ...previous, [name]: undefined }));
+  }
+
+  async function submitPage(pageNumber) {
+    const pageConfig = PAGES[pageNumber - 1];
+    const data = Object.fromEntries(
+      pageConfig.fields.map((field) => [field.name, String(answers[field.name] || '').trim()]),
+    );
+    const url =
+      pageNumber === 1 && !respondentId
+        ? `${API_BASE}/api/respondents/page/1`
+        : `${API_BASE}/api/respondents/${encodeURIComponent(respondentId)}/page/${pageNumber}`;
+    const body = pageNumber === 1 && !respondentId ? { data, consent } : { data };
+    // One idempotency key per intentional submit. The automatic retry below
+    // reuses it, so a network hiccup cannot create a duplicate notification.
+    const idempotencyKey = crypto.randomUUID();
+
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+          body: JSON.stringify(body),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const error = new Error(result.error || 'Unable to submit this page. Please try again.');
+          error.issues = result.issues || [];
+          error.status = response.status;
+          throw error;
+        }
+        return result;
+      } catch (error) {
+        lastError = error;
+        // Only retry network failures, never validation/server rejections.
+        if (error.status || attempt === 1) throw error;
+      }
+    }
+    throw lastError;
+  }
+
+  async function handleNext() {
+    if (page === 1 && !respondentId && !consent) {
+      showToast('error', 'Please tick the consent box so we can send your answers to the project administrator.');
+      return;
+    }
+    if (missingRequired.length) {
+      setFieldErrors(Object.fromEntries(missingRequired.map((field) => [field.name, `${field.label} is required`])));
+      showToast('error', 'Please complete the required fields before continuing.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await submitPage(page);
+      if (result.respondentId) setRespondentId(result.respondentId);
+      if (!result.telegramDelivered) {
+        showToast('warning', result.message);
+      } else if (page < 4) {
+        showToast('success', `Page ${page} sent. Thank you — please continue.`);
+      }
+      if (page < 4) {
+        setUnlocked((value) => Math.max(value, page + 1));
+        navigate(page + 1);
+      } else {
+        setLastEvent({
+          eventId: result.eventId,
+          submissionCount: result.submissionCount,
+          telegramDelivered: result.telegramDelivered,
+        });
+        if (result.telegramDelivered) {
+          showToast('success', 'Your complete response was submitted. Thank you!');
+        }
+      }
+    } catch (error) {
+      if (error.issues?.length) {
+        setFieldErrors(Object.fromEntries(error.issues.map((issue) => [issue.field, issue.message])));
+      }
+      showToast('error', error.message || 'Something went wrong. Your answers are kept on this device — please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function startNewResponse() {
+    setAnswers({});
+    setRespondentId('');
+    setConsent(false);
+    setUnlocked(1);
+    setLastEvent(null);
+    Object.values(STORAGE).forEach((key) => {
+      if (key !== STORAGE.theme) sessionStorage.removeItem(key);
+    });
+    navigate(1);
+    showToast('success', 'Started a fresh response.');
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">N</span>
+          <span>Nandi Project</span>
+        </div>
+        <button
+          type="button"
+          className="theme-toggle"
+          onClick={() => setDark((value) => !value)}
+          aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {dark ? '☀' : '☾'}
+        </button>
+      </header>
+
+      <div className="layout">
+        <aside className="intro">
+          <p className="eyebrow">A considered conversation</p>
+          <h1>Your story,<br /><em>your way.</em></h1>
+          <p className="intro-copy">
+            A short, voluntary collection of the details, places and preferences that make you
+            uniquely you. Each page is sent as soon as you finish it — no need to complete
+            everything at once.
+          </p>
+          <ol className="step-list">
+            {PAGES.map((step) => (
+              <li key={step.number} className={step.number === page ? 'active' : step.number < page ? 'done' : ''}>
+                <button
+                  type="button"
+                  disabled={step.number > Math.max(unlocked, page)}
+                  onClick={() => navigate(step.number)}
+                >
+                  <span className="step-dot">{step.number < page ? '✓' : step.number}</span>
+                  {step.eyebrow.split('/ ')[1]}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="trust">🛡 Your choices stay yours. Optional fields can always be skipped.</p>
+        </aside>
+
+        <section className="form-panel" aria-label={`Page ${page} of 4`}>
+          <div className="progress">
+            <div className="progress-label">
+              <span>Page {page} of 4</span>
+              <span>{Math.round((page / 4) * 100)}%</span>
+            </div>
+            <div className="progress-track" role="progressbar" aria-valuenow={page} aria-valuemin="1" aria-valuemax="4">
+              <div className="progress-value" style={{ width: `${(page / 4) * 100}%` }} />
+            </div>
+          </div>
+
+          <div key={page} className="page-anim">
+            <p className="eyebrow">{current.eyebrow}</p>
+            <h2>{current.title}</h2>
+            <p className="step-description">{current.description}</p>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleNext();
+              }}
+            >
+              <div className="fields">
+                {current.fields.map((field) => (
+                  <Field
+                    key={field.name}
+                    field={field}
+                    value={answers[field.name] || ''}
+                    error={fieldErrors[field.name]}
+                    onChange={updateAnswer}
+                  />
+                ))}
+              </div>
+
+              {page === 4 && <Review answers={answers} />}
+
+              {page === 1 && !respondentId && (
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(event) => setConsent(event.target.checked)}
+                  />
+                  <span>
+                    <strong>Consent &amp; privacy:</strong> I understand that the information I
+                    submit on each page is transmitted immediately to the project administrator
+                    through Telegram, and is used only for this project's stated purpose. I will
+                    not enter passwords, payment details, or other sensitive information.
+                  </span>
+                </label>
+              )}
+
+              {page === 4 && lastEvent && (
+                <div className="complete-card" role="status">
+                  <div className="success-icon" aria-hidden="true">✓</div>
+                  <h3>Thank you — your perspective is in.</h3>
+                  <dl className="reference">
+                    <div><dt>Respondent ID</dt><dd>{respondentId}</dd></div>
+                    <div><dt>Submission event</dt><dd>{lastEvent.eventId}</dd></div>
+                    <div><dt>Page 4 submissions</dt><dd>{lastEvent.submissionCount}</dd></div>
+                    <div>
+                      <dt>Telegram</dt>
+                      <dd>{lastEvent.telegramDelivered ? 'Delivered' : 'Saved — delivery pending'}</dd>
+                    </div>
+                  </dl>
+                  <p className="muted">
+                    You can edit your Page 4 answers and submit again — every submission is sent
+                    as its own event and previous ones are kept.
+                  </p>
+                </div>
+              )}
+
+              <div className="actions">
+                {page > 1 ? (
+                  <button type="button" className="button secondary" disabled={submitting} onClick={() => navigate(page - 1)}>
+                    ← Back
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button type="submit" className="button primary" disabled={submitting}>
+                  {submitting ? (
+                    <><span className="spinner" aria-hidden="true" /> Sending…</>
+                  ) : page === 4 ? (
+                    lastEvent ? 'Submit Page 4 again' : 'Submit complete response'
+                  ) : (
+                    'Next →'
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {page === 4 && lastEvent && (
+              <button type="button" className="button ghost" onClick={startNewResponse}>
+                Start a new response
+              </button>
+            )}
+
+            <p className="privacy-note">
+              Each page is sent to the project administrator via Telegram when you press Next.
+              Never share passwords or payment details here.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      {toast && (
+        <div className={`toast ${toast.type}`} role="status" aria-live="polite">
+          {toast.message}
+          <button type="button" aria-label="Dismiss" onClick={() => setToast(null)}>×</button>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Field({ field, value, error, onChange }) {
+  const id = `field-${field.name}`;
+  return (
+    <div className={field.area ? 'field full' : 'field'}>
+      <label htmlFor={id}>
+        {field.label} {field.required ? <b aria-hidden="true">*</b> : <small>Optional</small>}
+      </label>
+      {field.area ? (
+        <textarea
+          id={id}
+          value={value}
+          rows="4"
+          maxLength={2000}
+          placeholder="Write anything you would like us to know…"
+          aria-invalid={Boolean(error)}
+          onChange={(event) => onChange(field.name, event.target.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          value={value}
+          maxLength={300}
+          autoComplete={field.autocomplete || 'off'}
+          placeholder={field.placeholder || 'Type your answer'}
+          aria-invalid={Boolean(error)}
+          onChange={(event) => onChange(field.name, event.target.value)}
+        />
+      )}
+      {error && <span className="field-error">{error}</span>}
+    </div>
+  );
+}
+
+function Review({ answers }) {
+  return (
+    <div className="review">
+      <div className="review-heading">
+        <h3>Review your complete response</h3>
+        <span>Check before submitting</span>
+      </div>
+      {PAGES.map((group) => (
+        <div className="review-group" key={group.number}>
+          <h4>{group.eyebrow.split('/ ')[1]}</h4>
+          {group.fields.map((field) => (
+            <div className="review-row" key={field.name}>
+              <span>{field.label}</span>
+              <strong>{String(answers[field.name] || '').trim() || 'Not provided'}</strong>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
