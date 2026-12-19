@@ -6,7 +6,7 @@ A responsive four-page information and preferences form with secure server-side 
 
 - `frontend/`: React + Vite single-page application with responsive light/dark UI.
 - `backend/`: Express API with Helmet, CORS, rate limiting, Zod validation, duplicate page protection, and Telegram Bot API integration.
-- `render.yaml`: Render Blueprint for the backend on the Free plan.
+- `render.yaml`: Render Blueprint for both the frontend Static Site and backend Web Service.
 
 The Telegram bot token and chat ID are server-only environment variables. They are never placed in the frontend or repository.
 
@@ -23,15 +23,15 @@ Set real Telegram values only in `backend/.env` on a local machine. The frontend
 
 ## Render deployment
 
-1. In Render, create a **New Blueprint Instance** and select this GitHub repository, or create a Web Service using `backend` as the root directory.
-2. Use Node runtime, build command `npm install`, start command `npm start`, and health check path `/health`.
-3. Select the Free plan.
-4. Add these environment variables in Render's Environment dashboard:
+1. In Render, create a **New Blueprint Instance** and select this GitHub repository. The blueprint creates two services: `nandi-project-frontend` and `nandi-project-api`.
+2. The frontend is a Static Site with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Its environment variable is `VITE_API_BASE_URL`, set to the deployed backend URL.
+3. The backend is a Node Web Service with root directory `backend`, build command `npm ci`, start command `npm start`, and health check path `/health`.
+4. Add these environment variables to the backend service in Render's Environment dashboard:
    - `TELEGRAM_BOT_TOKEN`: the token from BotFather.
    - `TELEGRAM_CHAT_ID`: the destination chat ID.
    - `FRONTEND_ORIGIN`: the exact deployed frontend origin, for example `https://your-site.example`.
-5. Deploy and open `https://YOUR-RENDER-SERVICE.onrender.com/health`. It should return JSON with `status: "ok"`.
-6. Set the frontend `VITE_API_BASE_URL` to the Render service URL and rebuild/redeploy the frontend.
+5. Set `FRONTEND_ORIGIN` to the exact frontend Static Site URL, then deploy both services.
+6. Open the frontend Static Site URL for the form. The backend health check is available at `https://YOUR-BACKEND-SERVICE.onrender.com/health` and should return JSON with `status: "ok"`.
 
 Never commit `.env`, bot tokens, passwords, OTPs, or recovery codes. Use the official Render/GitHub authorization screens for account access.
 
