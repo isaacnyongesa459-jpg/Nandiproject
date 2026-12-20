@@ -156,6 +156,11 @@ export function createApp({
     }
 
     const telegram = await sendTelegram(message);
+    if (!telegram.delivered) {
+      console.error(
+        `Telegram delivery failed respondent=${respondent.id} page=${page} reason=${telegram.reason || 'unknown'} status=${telegram.status || '-'} detail=${telegram.detail || '-'}`,
+      );
+    }
 
     const body = {
       ok: true,
@@ -163,6 +168,9 @@ export function createApp({
       page,
       status: page === 4 ? 'complete' : updated ? 'updated' : 'received',
       telegramDelivered: telegram.delivered,
+      ...(telegram.delivered
+        ? {}
+        : { telegramError: telegram.reason || 'unknown', ...(telegram.status ? { telegramStatus: telegram.status } : {}) }),
       ...(event ? { eventId: event.id, submissionCount: event.count } : {}),
       message: telegram.delivered
         ? page === 4
