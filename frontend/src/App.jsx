@@ -49,6 +49,12 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   }, []);
 
+  // Wake the sleeping free-tier backend as soon as the form opens, so it
+  // is ready by the time the user taps Next (prevents "Failed to fetch").
+  useEffect(() => {
+    fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(60000) }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem(STORAGE.theme, dark ? 'dark' : 'light');
@@ -112,17 +118,29 @@ export default function App() {
     // reuses it, so a network hiccup cannot create a duplicate notification.
     const idempotencyKey = crypto.randomUUID();
 
+    // The backend runs on a free tier that sleeps/restarts: the first
+    // request can fail with "Failed to fetch" or 502 while it wakes.
+    // Retry network/gateway failures with backoff (same idempotency key,
+    // so no duplicate Telegram notifications) for up to ~90 seconds.
+    const delays = [0, 3000, 6000, 12000, 20000, 30000];
     let lastError;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < delays.length; attempt += 1) {
+      if (delays[attempt]) await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
       try {
         const response = await fetch(url, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(45000),
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-          const error = new Error(result.error || 'Unable to submit this page. Please try again.');
+          const error = new Error(
+            result.error ||
+              (response.status >= 502
+                ? 'The server is waking up. Please wait a moment and tap Next again.'
+                : 'Unable to submit this page. Please try again.'),
+          );
           error.issues = result.issues || [];
           error.status = response.status;
           throw error;
@@ -130,8 +148,15 @@ export default function App() {
         return result;
       } catch (error) {
         lastError = error;
-        // Only retry network failures, never validation/server rejections.
-        if (error.status || attempt === 1) throw error;
+        const retryable = !error.status || error.status >= 502;
+        if (!retryable || attempt === delays.length - 1) {
+          if (!error.status) {
+            throw new Error(
+              'Could not reach the server. Please check your internet connection, wait a few seconds, and tap Next again — your answers are saved on this page.',
+            );
+          }
+          throw error;
+        }
       }
     }
     throw lastError;
